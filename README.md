@@ -1,26 +1,38 @@
 # Pisces
 
-**Purpose**: Estimate body composition metrics (BMI, body fat %, weight) from facial landmarks without requiring a scale. Built to explore whether facial morphometrics could serve as a non-invasive, accessible health indicator.
+Pisces estimates BMI, body fat percentage and weight from a photo of a face and your height. I built it to see how much a face says about body composition without a scale.
 
-## Overview
+The results are estimates and have not been clinically validated. Don't use them to make health decisions.
 
-Dual-model system that analyzes facial geometry to predict body metrics:
-- **ViT Model**: Fine-tuned Vision Transformer for direct BMI prediction from images
-- **Geometric Fallback**: Weighted facial measurements (jaw taper, cheek convexity, fWHR) as alternative when neural model unavailable
+[Open the site](https://e16163.github.io/pisces/). It sends the photo and face landmarks to a hosted copy of the backend.
 
-Detects 468 facial landmarks via MediaPipe, computes morphometric features across 8 regions, derives weight/fat estimates based on provided height.
+## How it works
 
-## Quick Start
+The page finds 468 face landmarks in the browser with MediaPipe and sends them to the backend with your height and photo. The API also takes age and sex, but the page doesn't ask for them and always sends 30 and "unknown". The backend estimates BMI in one of two ways:
+
+- **ViT-H model.** A vision transformer fine-tuned on the VisualBMI dataset reads the photo, resized to 518×518. Its confidence value is always 85.
+- **Face measurements.** If the model isn't loaded, the backend starts from a BMI of 24.5 and adjusts it by how far six face ratios are from average values. Confidence drops as the head turns away from the camera.
+
+Both limit BMI to between 13 and 55. Weight comes from BMI and height. Body fat comes from a formula that uses BMI, age and sex.
+
+## Run the backend
+
+You need Python 3.10 or later.
 
 ```bash
+pip install fastapi uvicorn numpy torch torchvision pillow
 export WEIGHTS_PATH="/path/to/model.pt"
-pip install fastapi uvicorn torch torchvision mediapipe pillow
 uvicorn main:app --host 0.0.0.0 --port 8000
 ```
 
+The model definition is not in this repo. `main.py` imports it from `../face-to-bmi-vit/scripts`. Without that folder and the weights, the backend uses face measurements.
+
+The page calls the hosted backend. To use your own, change the `/predict` URL in `index.html`.
+
 ## API
 
-**POST /predict**
+`POST /predict`
+
 ```json
 {
   "landmarks": [[x, y, z], ...],
@@ -31,31 +43,10 @@ uvicorn main:app --host 0.0.0.0 --port 8000
 }
 ```
 
-Returns: `{bmi, weight_kg, confidence, measurements, status}`
+Height is in centimeters. The response includes `bmi`, `weight_kg`, `body_fat_pct`, `confidence`, `model_used`, `measurements` and `status`.
 
-## Architecture
+## Limits
 
-- **Backend**: FastAPI + PyTorch inference
-- **Frontend**: Vanilla JS with canvas particle effects, camera/upload UI
-- **Models**: ViT-H (fine-tuned) or geometric morphometrics
-
-## How It Works
-
-**Geometric**: Combines 6 facial ratios (aspect ratio, fWHR, jaw taper, cheek convexity, nasal proportions, face thirds) weighted against population means. Baseline BMI 24.5 adjusted by deviations.
-
-**ViT**: 518×518 normalized images → ViT-H → BMI output [13–55]. Empirically more accurate; confidence fixed at 85%.
-
-## Limitations
-
-- Estimates only; not clinically validated
-- Affected by lighting, angle, camera distortion
-- Requires near-frontal pose
-- Doesn't distinguish muscle from fat
-
-**Disclaimer**: For health metrics, consult a professional.
-
-## Tech
-
-- Python 3.9+, PyTorch, MediaPipe, FastAPI
-- HTML/CSS/JS frontend, Canvas-based UI
-- Optional: CUDA GPU support
+- Lighting, camera angle and lens distortion change the result.
+- The face has to point at the camera. Photos with too much head rotation are rejected.
+- It can't tell muscle from fat.
